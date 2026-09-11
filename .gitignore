@@ -17,6 +17,7 @@ cursors.json
 .spotify-track-blocklist.json
 .spotify-track-cache.json
 .spotify-track-overrides.json
+.spotify-track-liked.json
 
 # Cron logs
 */log.txt
