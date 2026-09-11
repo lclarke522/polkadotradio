@@ -597,15 +597,21 @@ async function main() {
   const trackBlocklist = loadTrackCache(TRACK_BLOCK_FILE);
   const likedCache = LIKED_ONLY ? loadTrackCache(TRACK_LIKED_FILE) : {};
 
+  const trackOverrides = loadTrackCache(TRACK_OVERRIDES_FILE);
   const availableTracks = dedupedTracks.filter(t => {
     const blocked = !!trackBlocklist[trackCacheKey(t)];
     if (blocked) {
       console.log('❌ Excluded from selection (blocklist):', t.name, 'by', t.artist);
       return false;
     }
-    if (LIKED_ONLY && !likedCache[trackCacheKey(t)]) {
-      console.log('❌ Excluded from selection (unliked):', t.name, 'by', t.artist);
-      return false;
+    const likedUris = new Set(Object.values(likedCache).map(v => v.uri));
+    if (LIKED_ONLY) {
+      const key = trackCacheKey(t);
+      const uri = likedCache[key]?.uri ?? trackOverrides[key]?.uri;
+      if (!uri || !likedUris.has(uri)) {
+        console.log('❌ Excluded from selection (unliked):', t.name, 'by', t.artist);
+        return false;
+      }
     }
     return true;
   });
@@ -654,7 +660,6 @@ async function main() {
   let resolvedCount = 0;
   let cacheHits = 0;
   const trackCache = loadTrackCache(TRACK_CACHE_FILE);
-  const trackOverrides = loadTrackCache(TRACK_OVERRIDES_FILE);
 
   for (const lastfmTrack of lastfmTracks) {
     const likedMatch = likedCache[trackCacheKey(lastfmTrack)];

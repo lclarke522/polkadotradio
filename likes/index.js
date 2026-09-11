@@ -100,6 +100,17 @@ function validateConfig(config) {
   
 }
 
+function buildTrackCacheKeys(track) {
+  const primaryArtist = track.artists?.map(a => a.name).join(' & ') || 'Unknown';
+  const keys = new Set([trackCacheKey({ name: track.name, artist: primaryArtist })]);
+
+  for (const a of track.artists || []) {
+    keys.add(trackCacheKey({ name: track.name, artist: a.name }));
+  }
+
+  return [...keys]; // first element is always the primary joined-artist key
+}
+
 async function fetchLikedTracks(spotifyApi) {
   const liked = {};
   const accessToken = spotifyApi.getAccessToken();
@@ -118,20 +129,18 @@ async function fetchLikedTracks(spotifyApi) {
       const track = entry.track;
       if (!track || !track.uri?.startsWith('spotify:track:')) continue;
 
-      const artist = track.artists?.map(a => a.name).join(' & ') || 'Unknown';
-      const key = trackCacheKey({ name: track.name, artist });
-
-      liked[key] = {
-        uri: track.uri,
-        duration_ms: track.duration_ms,
-      };
+      const value = { uri: track.uri, duration_ms: track.duration_ms };
+      for (const key of buildTrackCacheKeys(track)) {
+        liked[key] = value;
+      }
     }
 
     offset += 50;
     hasMore = offset < data.total;
   }
 
-  console.log(`   Found ${Object.keys(liked).length} liked tracks`);
+  const uniqueNewCount = new Set(Object.values(liked).map(v => v.uri)).size;
+  console.log(`   Found ${uniqueNewCount} new liked track(s)`);
   return liked;
 }
 
@@ -154,22 +163,24 @@ async function fetchNewLikedTracks(spotifyApi, existingLiked) {
       const track = entry.track;
       if (!track || !track.uri?.startsWith('spotify:track:')) continue;
 
-      const artist = track.artists?.map(a => a.name).join(' & ') || 'Unknown';
-      const key = trackCacheKey({ name: track.name, artist });
-
-      if (existingLiked[key]) {
+      const keys = buildTrackCacheKeys(track);
+      if (existingLiked[keys[0]]) {
         foundExisting = true;
-        break; // hit a track we've already cached — everything after this is old
+        break;
       }
 
-      newTracks[key] = { uri: track.uri, duration_ms: track.duration_ms };
+      const value = { uri: track.uri, duration_ms: track.duration_ms };
+      for (const key of keys) {
+        newTracks[key] = value;
+      }
     }
 
     offset += 50;
     hasMore = offset < data.total;
   }
 
-  console.log(`   Found ${Object.keys(newTracks).length} new liked track(s)`);
+  const uniqueCount = new Set(Object.values(liked).map(v => v.uri)).size;
+  console.log(`   Found ${uniqueCount} liked tracks`);
   return newTracks;
 }
 
@@ -202,8 +213,8 @@ async function main() {
     liked = { ...existing, ...newTracks };
   }
   saveTrackCache(liked, TRACK_LIKED_FILE);
-  console.log(`\n✅ Saved ${Object.keys(liked).length} liked tracks to ${TRACK_LIKED_FILE}`);
-  
+  const uniqueSavedCount = new Set(Object.values(liked).map(v => v.uri)).size;
+  console.log(`\n✅ Saved ${uniqueSavedCount} liked tracks to ${TRACK_LIKED_FILE}`);  
 }
 
 main().catch(err => {
