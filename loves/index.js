@@ -37,6 +37,7 @@ const FAMILIES_FILE = path.join(APP_DIR, 'families-config.yaml');
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const LIKED_ONLY = process.argv.includes('--liked-only');
+const MERGE_FAMILIES = process.argv.includes('--merge-families');
 
 const PERIOD_LABELS = {
   '7day': 'for the last 7 days',
@@ -137,14 +138,14 @@ async function getAccessToken(credentials) {
 
 function validateConfig(config) {
   const args = process.argv.slice(2);
-  const validFlags = new Set(['--dry-run', '--config', '--liked-only']);
+  const validFlags = new Set(['--dry-run', '--config', '--liked-only', `--merge-families`]);
   const unknownFlags = args.filter(arg => arg.startsWith('--') && !validFlags.has(arg));
 
   const errors = [];
 
   if (unknownFlags.length > 0) {
     errors.push(`❌ Unknown option(s): ${unknownFlags.join(', ')}`);
-    errors.push('   Only valid flags are: --dry-run and --config');
+    errors.push('   Only valid flags are: --dry-run, --config, --liked-only, and --merge-families');
   }
 
   if (!config.loves) {
@@ -230,36 +231,57 @@ function findFamilyMatchkeys(matchkey, families) {
   return null;
 }
 
+const ARTIST_MERGE_FETCH_CAP = 2000;
+const LASTFM_ARTIST_PAGE_SIZE = 1000;
+
 async function getTopArtists(credentials, config) {
   const topArtistCount = config.loves.top_artist_count ?? 5;
 
   if (topArtistCount === 0) { return []; }
 
-  const periodTxt = PERIOD_LABELS[config.loves.artist_period];
+  const period = config.loves.artist_period;
+  const periodTxt = PERIOD_LABELS[period];
+  const fetchLimit = MERGE_FAMILIES ? ARTIST_MERGE_FETCH_CAP : topArtistCount;
 
-  console.log('🎵 Fetching ' + topArtistCount + ' top artist(s) ' + periodTxt + ' for ' + credentials.lastfm.username + ' from Last.fm...');
+  console.log('🎵 Fetching ' + (MERGE_FAMILIES ? 'up to ' + fetchLimit : fetchLimit) +
+    ' top artist(s) ' + periodTxt + ' for ' + credentials.lastfm.username + ' from Last.fm...');
 
-  const res = await request({
-    hostname: 'ws.audioscrobbler.com',
-    path: '/2.0/?method=user.getTopArtists' +
-      '&user=' + encodeURIComponent(credentials.lastfm.username) +
-      '&period=' + config.loves.artist_period +
-      '&limit=' + topArtistCount +
-      '&api_key=' + credentials.lastfm.api_key +
-      '&format=json',
-    method: 'GET',
-  });
+  let artists = [];
+  let page = 1;
+  let hasMore = true;
+  const pageSize = MERGE_FAMILIES ? LASTFM_ARTIST_PAGE_SIZE : topArtistCount;
 
-  const data = safeParseJSON(res, 'Last.fm getTopArtists');
-  if (data.error) {
-    console.error('❌ Last.fm error ' + data.error + ': ' + data.message);
-    process.exit(1);
+  while (hasMore) {
+    const res = await request({
+      hostname: 'ws.audioscrobbler.com',
+      path: '/2.0/?method=user.getTopArtists' +
+        '&user=' + encodeURIComponent(credentials.lastfm.username) +
+        '&period=' + period +
+        '&limit=' + pageSize +
+        '&page=' + page +
+        '&api_key=' + credentials.lastfm.api_key +
+        '&format=json',
+      method: 'GET',
+    });
+
+    const data = safeParseJSON(res, 'Last.fm getTopArtists');
+    if (data.error) {
+      console.error('❌ Last.fm error ' + data.error + ': ' + data.message);
+      process.exit(1);
+    }
+
+    const totalPages = parseInt(data.topartists['@attr'].totalPages, 10);
+    const pageArtists = Array.isArray(data.topartists.artist)
+      ? data.topartists.artist
+      : data.topartists.artist ? [data.topartists.artist] : [];
+
+    artists = [...artists, ...pageArtists];
+    page += 1;
+    hasMore = MERGE_FAMILIES && page <= totalPages && artists.length < ARTIST_MERGE_FETCH_CAP;
   }
-  
-  const artists = Array.isArray(data.topartists.artist)
-    ? data.topartists.artist
-    : data.topartists.artist ? [data.topartists.artist] : [];
-  
+
+  artists = artists.slice(0, fetchLimit);
+
   return artists.map(a => ({
     name: a.name,
     familyName: null,
@@ -289,6 +311,61 @@ function dedupArtists(combinedArtists) {
   }
 
 return dedupedArtists;
+}
+
+function mergeArtistFamilies(topArtists, familyConfig, topArtistCount) {
+  const familyGroups = new Map(); // display_name -> group
+  const soloArtists = [];
+
+  for (const artist of topArtists) {
+    const matchedFamily = findFamilyMatchkeys(artist.matchkeys[0], familyConfig.families);
+
+    if (!matchedFamily) {
+      soloArtists.push(artist);
+      continue;
+    }
+
+    if (!familyGroups.has(matchedFamily.display_name)) {
+      familyGroups.set(matchedFamily.display_name, {
+        displayName: matchedFamily.display_name,
+        allMatchkeys: matchedFamily.members.map(name => normalizeString(name)),
+        members: [],
+        playcount: 0,
+      });
+    }
+
+    const group = familyGroups.get(matchedFamily.display_name);
+    group.members.push(artist);
+    group.playcount += artist.playcount || 0;
+  }
+
+  const mergedFamilyArtists = [];
+  for (const group of familyGroups.values()) {
+    const representative = group.members.reduce((best, a) =>
+      (a.playcount || 0) > (best.playcount || 0) ? a : best
+    );
+
+    let runningTotal = representative.playcount || 0;
+    for (const member of group.members) {
+      if (member === representative) continue;
+      console.log('🧬 Merging ' + member.name + ' (' + member.playcount + ') into ' + representative.name + ' (' + runningTotal + ')');
+      runningTotal += member.playcount || 0;
+    }
+
+    mergedFamilyArtists.push({
+      name: representative.name,
+      familyName: group.members.length > 1 ? group.displayName : null,
+      matchkeys: group.allMatchkeys,
+      mbid: representative.mbid,
+      rank: null,
+      playcount: group.playcount,
+    });
+  }
+
+  return [...soloArtists, ...mergedFamilyArtists]
+    .sort((a, b) => b.playcount - a.playcount || a.name.localeCompare(b.name))
+    .slice(0, topArtistCount)
+    .map((artist, i) => ({ ...artist, rank: i + 1 }));
 }
 
 function dedupTracks(tracks) {
@@ -433,7 +510,12 @@ async function main() {
 
   validateConfig(config);
 
-  const topArtists = await getTopArtists(credentials, config);
+  let topArtists = await getTopArtists(credentials, config);
+
+  if (MERGE_FAMILIES) {
+    topArtists = mergeArtistFamilies(topArtists, familyConfig, config.loves.top_artist_count ?? 5);
+  }
+
   const includeArtists = config.loves.include_artists ?? [];
 
   let finalArtists = [];
@@ -451,38 +533,40 @@ async function main() {
     const combinedArtists = [...topArtists, ...manualArtists];
     finalArtists = dedupArtists(combinedArtists);
   } else {
-  finalArtists = topArtists;
+    finalArtists = topArtists;
   }
-  
-const claimedFamilies = new Map(); // familyName -> finalArtists index that "owns" the family
 
-  for (let i = 0; i < finalArtists.length; i++) {
-    if (!topArtists.includes(finalArtists[i])) continue;
+  if (!MERGE_FAMILIES) {
+    const claimedFamilies = new Map(); // familyName -> finalArtists index that "owns" the family
 
-    const ownMatchkey = finalArtists[i].matchkeys[0];
-    const matchedFamily = findFamilyMatchkeys(ownMatchkey, familyConfig.families);
-    if (!matchedFamily) continue;
+    for (let i = 0; i < finalArtists.length; i++) {
+      if (!topArtists.includes(finalArtists[i])) continue;
 
-    if (!claimedFamilies.has(matchedFamily.display_name)) {
-      finalArtists[i].matchkeys = matchedFamily.members.map(name => normalizeString(name));
-      finalArtists[i].familyName = matchedFamily.display_name;
-      claimedFamilies.set(matchedFamily.display_name, i);
-    } else {
-      const ownerIndex = claimedFamilies.get(matchedFamily.display_name);
-      finalArtists[ownerIndex].matchkeys = finalArtists[ownerIndex].matchkeys.filter(k => k !== ownMatchkey);
-      console.log('🧐 Removed duplicate artist', finalArtists[i].name, 'from', finalArtists[ownerIndex].familyName);
+      const ownMatchkey = finalArtists[i].matchkeys[0];
+      const matchedFamily = findFamilyMatchkeys(ownMatchkey, familyConfig.families);
+      if (!matchedFamily) continue;
+
+      if (!claimedFamilies.has(matchedFamily.display_name)) {
+        finalArtists[i].matchkeys = matchedFamily.members.map(name => normalizeString(name));
+        finalArtists[i].familyName = matchedFamily.display_name;
+        claimedFamilies.set(matchedFamily.display_name, i);
+      } else {
+        const ownerIndex = claimedFamilies.get(matchedFamily.display_name);
+        finalArtists[ownerIndex].matchkeys = finalArtists[ownerIndex].matchkeys.filter(k => k !== ownMatchkey);
+        console.log('🧐 Removed duplicate artist', finalArtists[i].name, 'from', finalArtists[ownerIndex].familyName);
+      }
+    }
+
+    for (const [familyName, ownerIndex] of claimedFamilies) {
+      if (finalArtists[ownerIndex].matchkeys.length === 1) {
+        finalArtists[ownerIndex].familyName = null;
+      }
     }
   }
-  
-  for (const [familyName, ownerIndex] of claimedFamilies) {
-    if (finalArtists[ownerIndex].matchkeys.length === 1) {
-      finalArtists[ownerIndex].familyName = null;
-    }
-  }
-  
+
   for (const manualArtist of manualArtists) {
     if (!finalArtists.includes(manualArtist)) continue;
-    
+
     const manualKey = manualArtist.matchkeys[0];
 
     for (let j = 0; j < finalArtists.length; j++) {
@@ -493,7 +577,7 @@ const claimedFamilies = new Map(); // familyName -> finalArtists index that "own
         console.log('🧐 Removed duplicate artist', manualArtist.name, 'from', finalArtists[j].familyName || finalArtists[j].name);
       }
     }
-  }  
+  }
 
   const trackPool = await getLastFmTopTracks(credentials,config);
   
