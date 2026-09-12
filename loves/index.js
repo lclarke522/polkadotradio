@@ -39,6 +39,14 @@ const DRY_RUN = process.argv.includes('--dry-run');
 const LIKED_ONLY = process.argv.includes('--liked-only');
 const MERGE_FAMILIES = process.argv.includes('--merge-families');
 
+const offsetFlagIndex = process.argv.indexOf('--offset');
+const OFFSET = offsetFlagIndex !== -1 ? Number(process.argv[offsetFlagIndex + 1]) : 0;
+
+if (offsetFlagIndex !== -1 && !OFFSET) {
+  console.error('❌ Error: --offset flag requires a number of tracks');
+  process.exit(1);
+}
+
 const PERIOD_LABELS = {
   '7day': 'for the last 7 days',
   '1month': 'for the last month',
@@ -138,14 +146,14 @@ async function getAccessToken(credentials) {
 
 function validateConfig(config) {
   const args = process.argv.slice(2);
-  const validFlags = new Set(['--dry-run', '--config', '--liked-only', `--merge-families`]);
+  const validFlags = new Set(['--dry-run', '--config', '--liked-only', '--merge-families', '--offset']);
   const unknownFlags = args.filter(arg => arg.startsWith('--') && !validFlags.has(arg));
 
   const errors = [];
 
   if (unknownFlags.length > 0) {
     errors.push(`❌ Unknown option(s): ${unknownFlags.join(', ')}`);
-    errors.push('   Only valid flags are: --dry-run, --config, --liked-only, and --merge-families');
+    errors.push('   Only valid flags are: --dry-run, --config, --liked-only, --merge-families, and --offset');
   }
 
   if (!config.loves) {
@@ -188,6 +196,14 @@ function validateConfig(config) {
     errors.push('❌ Track pool order must be one of random or sequential');
   }
 
+  if (!Number.isInteger(OFFSET) || OFFSET < 0) {
+    errors.push('❌ Offset must be a non-negative integer');
+  }
+
+  if (OFFSET && sourceTrackOrder !== 'sequential') {
+    errors.push('❌ Offset may only be used with a sequentially ordered track pool');
+  }
+  
   const destinationTrackOrder = config.loves.playlist_order || 'random';
   const validDestinationOrder = new Set(['random','alternating']);
   if (!validDestinationOrder.has(destinationTrackOrder)) {
@@ -630,8 +646,15 @@ async function main() {
     const ordered = sourceTrackOrder === 'sequential'
       ? [...candidates].sort((a, b) => b.playcount - a.playcount)
       : shuffle(candidates);
-    const picked = ordered.slice(0, tracksPerArtist);
 
+    const effectiveOffset = sourceTrackOrder === 'sequential'
+      ? Math.max(0, Math.min(OFFSET, candidates.length - tracksPerArtist))
+      : 0;
+
+    const picked = sourceTrackOrder === 'sequential'
+      ? ordered.slice(effectiveOffset, effectiveOffset + tracksPerArtist)
+      : ordered.slice(0, tracksPerArtist);
+  
     if (picked.length < tracksPerArtist) {
       console.log('⚠️ Only found ' + picked.length + ' tracks for ' + artist.name + '; using all ' + picked.length + '.');
     } else {
