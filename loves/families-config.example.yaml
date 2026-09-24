@@ -12,26 +12,21 @@
 # as one artist when collecting tracks for a playlist
 
 families:
-  - display_name: "the Neil Finn family"
+  - display_name: "the Crowded House family"
     members:
       - "Crowded House"
       - "Neil Finn"
       - "Finn Brothers"
       - "Split Enz"
-  - display_name: "the Guster family"
+  - display_name: "The Police family" 
     members:
-      - "Guster"
-      - "Ryan Miller"
-  - display_name: "the Innocence Mission family"
+      - "The Police"
+      - "Sting"
+  - display_name: "The Beatles family" 
     members:
-      - "The Innocence Mission"
-      - "Karen Peris"
-      - "Don Peris"      
-  - display_name: "the Toad the Wet Sprocket family"
-    members:
-      - "Toad the Wet Sprocket"
-      - "Glen Phillips"
-  - display_name: "the Real Estate family" 
-    members:
-      - "Real Estate"
-      - "Martin Courtney"
+      - "The Beatles"
+      - "Paul McCartney"
+      - "Paul McCartney and Wings"
+      - "John Lennon"
+      - "George Harrison"
+      - "Ringo Starr"

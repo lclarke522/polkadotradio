@@ -179,8 +179,8 @@ async function fetchNewLikedTracks(spotifyApi, existingLiked) {
     hasMore = offset < data.total;
   }
 
-  const uniqueCount = new Set(Object.values(liked).map(v => v.uri)).size;
-  console.log(`   Found ${uniqueCount} liked tracks`);
+  const uniqueCount = new Set(Object.values(newTracks).map(v => v.uri)).size;
+  console.log(`   Found ${uniqueCount} newly liked tracks`);
   return newTracks;
 }
 
