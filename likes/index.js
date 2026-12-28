@@ -129,7 +129,7 @@ async function fetchLikedTracks(spotifyApi) {
       const track = entry.track;
       if (!track || !track.uri?.startsWith('spotify:track:')) continue;
 
-      const value = { uri: track.uri, duration_ms: track.duration_ms };
+      const value = { uri: track.uri, duration_ms: track.duration_ms, name: track.name, artists: (track.artists || []).map(a => a.name) };
       for (const key of buildTrackCacheKeys(track)) {
         liked[key] = value;
       }
@@ -169,7 +169,7 @@ async function fetchNewLikedTracks(spotifyApi, existingLiked) {
         break;
       }
 
-      const value = { uri: track.uri, duration_ms: track.duration_ms };
+      const value = { uri: track.uri, duration_ms: track.duration_ms, name: track.name, artists: (track.artists || []).map(a => a.name) };
       for (const key of keys) {
         newTracks[key] = value;
       }

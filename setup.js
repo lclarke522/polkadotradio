@@ -56,6 +56,7 @@ const SCOPES = [
   'playlist-read-private',
   'playlist-read-collaborative',
   'user-library-read',
+  'user-library-modify',
 ];
 
 // ─── Start a tiny web server to catch the callback ────────────────────────────

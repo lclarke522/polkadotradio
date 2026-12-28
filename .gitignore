@@ -27,3 +27,8 @@ cursors.json
 /node_modules
 .stignore
 cache-conflict.sh
+
+# Last.fm write session and like-sync caches
+.lastfm-session.json
+.lastfm-track-loved.json
+.plex-track-liked.json
