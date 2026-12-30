@@ -96,14 +96,15 @@ async function main() {
       needsRebuild++; // entry predates name/artists being stored in the liked cache
       continue;
     }
-    if (keys.some(k => loved[k])) {
+    const track = {
+      name: cleanTitleForLastfm(value.name),
+      artist: value.artists[0], // Last.fm credits a single primary artist
+    };
+    if (loved[trackCacheKey(track)] || keys.some(k => loved[k])) {
       alreadyLoved++;
       continue;
     }
-    missing.push({
-      name: cleanTitleForLastfm(value.name),
-      artist: value.artists[0], // Last.fm credits a single primary artist
-    });
+    missing.push(track);
   }
 
   console.log(`\n   Liked tracks already loved on Last.fm: ${alreadyLoved}`);

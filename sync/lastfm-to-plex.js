@@ -13,7 +13,7 @@
 
 const { sleep } = require('../lib/http');
 const { loadLastfmAuth, refreshLovedCache } = require('../lib/lastfm');
-const { loadPlexAuth, findMusicSection, fetchPlexTracks, plexLoveArtist, plexTrackKeys, ratePlexTrack } = require('../lib/plex');
+const { loadPlexAuth, findMusicSection, fetchPlexTracks, plexLoveArtist, loadPlexAliases, plexTrackKeys, ratePlexTrack, releaseRank } = require('../lib/plex');
 const { parseSyncArgs } = require('../lib/syncUtil');
 
 const FIVE_STARS = 10;
@@ -39,19 +39,35 @@ async function main() {
 
   // Plex is the outer loop: look each Plex track up in the loved cache.
   // (Every copy of a song, e.g. on several albums, gets rated.)
+  const songs = new Map();
+  const aliases = loadPlexAliases();
+  for (const t of tracks) {
+    const key = plexTrackKeys(t, aliases).find(k => loved[k]);
+    if (!key) continue;
+    if (!songs.has(key)) songs.set(key, []);
+    songs.get(key).push(t);
+  }
+
   const toRate = [];
   const lowerRated = [];
-  let matched = 0;
+  const matched = songs.size;
   let alreadyRated = 0;
-  for (const t of tracks) {
-    if (!plexTrackKeys(t).some(k => loved[k])) continue;
-    matched++;
-    if (t.rating >= plex.likeThreshold) {
-      alreadyRated++;
-    } else if (t.rating > 0) {
-      lowerRated.push(t);
-    } else {
-      toRate.push(t);
+
+  for (const copies of songs.values()) {
+    if (copies.some(t => t.rating >= plex.likeThreshold)) { alreadyRated++; continue; }
+    const lower = copies.filter(t => t.rating > 0);
+    if (lower.length) { lowerRated.push(...lower); continue; }
+    if (copies.length === 1) { toRate.push(copies[0]); continue; }
+
+    const ranked = [];
+    for (const t of copies) ranked.push({ t, rank: await releaseRank(plex, t) });
+    ranked.sort((a, b) => a.rank - b.rank || a.t.year - b.t.year);
+    toRate.push(ranked[0].t);
+
+    if (ranked[0].rank === ranked[1].rank) {
+      console.log('   Tie, picked the first:');
+      ranked.filter(r => r.rank === ranked[0].rank)
+        .forEach(r => console.log(`     ${describe(r.t)} [${r.t.year}]`));
     }
   }
 

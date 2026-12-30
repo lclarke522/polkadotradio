@@ -12,7 +12,7 @@
 //   --limit N   love at most N tracks this run
 
 const { loadLastfmAuth, refreshLovedCache } = require('../lib/lastfm');
-const { loadPlexAuth, findMusicSection, fetchPlexTracks, plexLoveArtist, plexTrackKeys } = require('../lib/plex');
+const { loadPlexAuth, findMusicSection, fetchPlexTracks, loadPlexAliases, plexCanonicalTrack, plexTrackKeys } = require('../lib/plex');
 const { parseSyncArgs, printDryRun, loveBatch } = require('../lib/syncUtil');
 
 async function main() {
@@ -36,8 +36,10 @@ async function main() {
   const missing = [];
   let alreadyLoved = 0;
   let unusable = 0;
+  const aliases = loadPlexAliases();
   for (const t of liked) {
-    const keys = plexTrackKeys(t);
+    const track = plexCanonicalTrack(t, aliases);
+    const keys = plexTrackKeys(t, aliases);
     if (seen.has(keys[0])) continue;
     seen.add(keys[0]);
 
@@ -45,14 +47,11 @@ async function main() {
       alreadyLoved++;
       continue;
     }
-
-    const artist = plexLoveArtist(t);
-    if (!artist || /^various artists$/i.test(artist)) {
-      unusable++; // a compilation track with no track artist tag: nothing sensible to send
+    if (!track.artist || /^various artists$/i.test(track.artist)) {
+      unusable++;
       continue;
     }
-    // Plex's own title is sent as-is: it's the title Plex scrobbles with.
-    missing.push({ name: t.title, artist });
+    missing.push(track);
   }
 
   console.log(`\n   Liked songs already loved on Last.fm: ${alreadyLoved}`);
