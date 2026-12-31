@@ -16,7 +16,7 @@ const { loadLastfmAuth, refreshLovedCache } = require('../lib/lastfm');
 const { loadPlexAuth, findMusicSection, fetchPlexTracks, plexLoveArtist, loadPlexAliases, plexTrackKeys, ratePlexTrack, releaseRank } = require('../lib/plex');
 const { parseSyncArgs } = require('../lib/syncUtil');
 
-const FIVE_STARS = 10;
+const STARS = 8;
 const WRITE_DELAY_MS = 50; // Plex is local, so this can be quick
 
 function describe(t) {
@@ -73,7 +73,7 @@ async function main() {
 
   console.log(`\n   Plex tracks matching a Last.fm love:      ${matched}`);
   console.log(`   Already ${plex.likeThreshold / 2}★ or higher:                    ${alreadyRated}`);
-  console.log(`   Unrated, to be given ${FIVE_STARS / 2}★ now:           ${toRate.length}`);
+  console.log(`   Unrated, to be given ${STARS / 2}★ now:           ${toRate.length}`);
   console.log(`   Rated lower on purpose (left alone):      ${lowerRated.length}`);
 
   if (lowerRated.length > 0) {
@@ -87,7 +87,7 @@ async function main() {
   }
 
   if (dryRun) {
-    console.log(`\n🧪 DRY RUN — would have rated ${batch.length} track(s) ${FIVE_STARS / 2}★:`);
+    console.log(`\n🧪 DRY RUN — would have rated ${batch.length} track(s) ${STARS / 2}★:`);
     batch.forEach((t, i) => console.log(`   ${i + 1}. ${describe(t)}`));
     console.log('\n   (dry run — no changes made to Plex)\n');
     return;
@@ -97,7 +97,7 @@ async function main() {
   let failed = 0;
   for (const t of batch) {
     try {
-      await ratePlexTrack(plex, t.ratingKey, FIVE_STARS);
+      await ratePlexTrack(plex, t.ratingKey, STARS);
       done++;
       if (done % 100 === 0) console.log(`   ⭐ ${done}/${batch.length} rated...`);
     } catch (err) {
@@ -107,7 +107,7 @@ async function main() {
     await sleep(WRITE_DELAY_MS);
   }
 
-  console.log(`\n✅ Rated ${done} track(s) ${FIVE_STARS / 2}★ in Plex${failed ? `, ${failed} failed` : ''}.`);
+  console.log(`\n✅ Rated ${done} track(s) ${STARS / 2}★ in Plex${failed ? `, ${failed} failed` : ''}.`);
 }
 
 main().catch(err => {
