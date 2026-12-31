@@ -15,6 +15,7 @@ state.json
 *.state
 cursors.json
 .spotify-track-blocklist.json
+.spotify-track-blocklist-backup.json
 .spotify-track-cache.json
 .spotify-track-overrides.json
 .spotify-track-liked.json
@@ -23,6 +24,7 @@ cursors.json
 # Cron logs
 */log.txt
 *log.txt
+dryrun.txt
 
 # Other
 /node_modules
