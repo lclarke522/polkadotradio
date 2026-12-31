@@ -4,7 +4,7 @@ async function main() {
 
   const plex = loadPlexAuth();
   const tracks = await fetchPlexTracks(plex, await findMusicSection(plex));
-  const hits = tracks.filter(t => t.rating === 8);
+  const hits = tracks.filter(t => t.rating === 10);
 
   hits.forEach(t => console.log(`${t.albumArtist} — ${t.title} (${t.album})`));
   console.log(`${hits.length} rating(s) in that window`);
